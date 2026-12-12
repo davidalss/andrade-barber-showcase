@@ -1,0 +1,107 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: andrade_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-andrade}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev_only}
+      POSTGRES_DB: ${POSTGRES_DB:-andrade_barber}
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-andrade} -d ${POSTGRES_DB:-andrade_barber}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - andrade_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: andrade_redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    networks:
+      - andrade_net
+
+  evolution-api:
+    image: evoapicloud/evolution-api:latest
+    container_name: andrade_whatsapp
+    restart: unless-stopped
+    ports:
+      - "${EVO_PORT:-8081}:8080"
+    environment:
+      SERVER_PORT: 8080
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://${POSTGRES_USER:-andrade}:${POSTGRES_PASSWORD:-postgres_dev_only}@postgres:5432/evolution_db?schema=public
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: redis://redis:6379
+      DEL_INSTANCE: "false"
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:-your-evolution-api-key}
+      CONFIG_SESSION_PHONE_CLIENT: "Andrade Barber"
+      CONFIG_SESSION_PHONE_NAME: "Chrome"
+      CONFIG_SESSION_PHONE_VERSION: ${WA_WEB_VERSION:-2.3000.1058283154}
+      QRCODE_LIMIT: 30
+    volumes:
+      - evolution_instances:/evolution/instances
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - andrade_net
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: andrade_web
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-3333}:3000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-andrade}:${POSTGRES_PASSWORD:-postgres_dev_only}@postgres:5432/${POSTGRES_DB:-andrade_barber}?schema=public
+      EVOLUTION_API_URL: http://evolution-api:8080
+      INTERNAL_APP_URL: http://app:3000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - andrade_net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: andrade_proxy
+    restart: unless-stopped
+    profiles: ["prod"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    networks:
+      - andrade_net
+
+volumes:
+  postgres_data:
+  redis_data:
+  evolution_instances:
+  caddy_data:
+  caddy_config:
+
+networks:
+  andrade_net:
+    driver: bridge

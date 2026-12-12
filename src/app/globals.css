@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #050507;
+    color: #fafafa;
+  }
+
+  body {
+    background-color: #050507;
+    color: #fafafa;
+    overflow-x: hidden;
+  }
+}
+
+.halftone-overlay {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 12px 12px;
+}
+
+.manga-panel {
+  border: 2px solid #272732;
+  background-color: #0e0e12;
+  box-shadow: 6px 6px 0px #000000;
+}
+
+.manga-panel-white {
+  border: 2px solid #fafafa;
+  background-color: #0e0e12;
+  box-shadow: 6px 6px 0px #fafafa;
+}
+
+@keyframes marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee 28s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation: none;
+  }
+}

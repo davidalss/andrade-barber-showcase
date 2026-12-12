@@ -1,0 +1,292 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CLIENT
+  BARBER
+  ADMIN
+}
+
+enum AppointmentStatus {
+  PENDING_APPROVAL
+  SCHEDULED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum EntryOrigin {
+  SITE
+  WHATSAPP
+  WALK_IN
+}
+
+enum QueueStatus {
+  WAITING
+  CALLED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  PIX
+  CREDIT_CARD
+  DEBIT_CARD
+  CASH
+  SUBSCRIPTION_CREDIT
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  REFUNDED
+  CANCELLED
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  phone        String    @unique
+  email        String?
+  role         UserRole  @default(CLIENT)
+  passwordHash String?
+  birthDate    DateTime?
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  barberProfile       BarberProfile?
+  appointments        Appointment[]        @relation("ClientAppointments")
+  queueEntries        QueueEntry[]         @relation("ClientQueue")
+  subscriptions       ClientSubscription[]
+  payments            Payment[]
+}
+
+model BarberProfile {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  displayName    String
+  specialty      String?
+  bio            String?
+  commissionRate Int      @default(100)
+  active         Boolean  @default(true)
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointments Appointment[] @relation("BarberAppointments")
+  queueEntries QueueEntry[]  @relation("BarberQueue")
+  timeBlocks   TimeBlock[]
+}
+
+model Service {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  description     String?
+  category           String   @default("CORTE")
+  durationMinutes    Int
+  priceCents         Int
+  originalPriceCents Int?
+  active             Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  appointmentServices AppointmentService[]
+}
+
+model BusinessHour {
+  id         String  @id @default(cuid())
+  dayOfWeek  Int     @unique // 0 = Domingo, 6 = Sabado
+  isOpen     Boolean @default(true)
+  openTime   String  @default("09:00")
+  closeTime  String  @default("20:00")
+  breakStart String? @default("12:00")
+  breakEnd   String? @default("13:00")
+}
+
+model TimeBlock {
+  id        String         @id @default(cuid())
+  barberId  String?
+  startTime DateTime
+  endTime   DateTime
+  reason    String?
+  createdAt DateTime       @default(now())
+
+  barber BarberProfile? @relation(fields: [barberId], references: [id], onDelete: Cascade)
+}
+
+model DayOverride {
+  id         String   @id @default(cuid())
+  dateStr    String   @unique // "YYYY-MM-DD"
+  isOpen     Boolean  @default(true)
+  openTime   String   @default("09:00")
+  closeTime  String   @default("20:00")
+  breakStart String?
+  breakEnd   String?
+  note       String?
+  createdAt  DateTime @default(now())
+}
+
+model Appointment {
+  id                 String            @id @default(cuid())
+  clientId           String
+  barberId           String
+  startTime          DateTime
+  endTime            DateTime
+  totalPriceCents    Int
+  totalDurationMin   Int
+  status             AppointmentStatus @default(SCHEDULED)
+  origin             EntryOrigin       @default(SITE)
+  usedSubscriptionId String?
+  rescheduleCount    Int               @default(0)
+  notes              String?
+  reminderSentAt     DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  client           User                 @relation("ClientAppointments", fields: [clientId], references: [id])
+  barber           BarberProfile        @relation("BarberAppointments", fields: [barberId], references: [id])
+  usedSubscription ClientSubscription?  @relation(fields: [usedSubscriptionId], references: [id])
+  services         AppointmentService[]
+  payments         Payment[]
+
+  @@index([barberId, startTime, endTime])
+  @@index([clientId, startTime])
+}
+
+model AppointmentService {
+  id              String @id @default(cuid())
+  appointmentId   String
+  serviceId       String
+  priceCents      Int
+  durationMinutes Int
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  service     Service     @relation(fields: [serviceId], references: [id])
+}
+
+model QueueEntry {
+  id               String      @id @default(cuid())
+  clientId         String
+  barberId         String?
+  serviceSummary   String
+  estimatedMinutes Int         @default(30)
+  totalPriceCents  Int         @default(0)
+  status           QueueStatus @default(WAITING)
+  origin           EntryOrigin @default(WALK_IN)
+  notifiedNearTurn Boolean     @default(false)
+  calledAt         DateTime?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime    @default(now())
+
+  client   User           @relation("ClientQueue", fields: [clientId], references: [id])
+  barber   BarberProfile? @relation("BarberQueue", fields: [barberId], references: [id])
+  payments Payment[]
+
+  @@index([status, createdAt])
+}
+
+model SubscriptionPlan {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  description     String?
+  creditsPerMonth    Int
+  priceCents         Int
+  originalPriceCents Int?
+  discountPercent    Int      @default(0)
+  badgeText          String?
+  active             Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  subscriptions ClientSubscription[]
+}
+
+model ClientSubscription {
+  id               String             @id @default(cuid())
+  clientId         String
+  planId           String
+  remainingCredits Int
+  totalCredits     Int
+  startsAt         DateTime           @default(now())
+  expiresAt        DateTime
+  status           SubscriptionStatus @default(ACTIVE)
+  createdAt        DateTime           @default(now())
+
+  client       User             @relation(fields: [clientId], references: [id])
+  plan         SubscriptionPlan @relation(fields: [planId], references: [id])
+  appointments Appointment[]
+  payments     Payment[]
+}
+
+model Payment {
+  id                   String        @id @default(cuid())
+  clientId             String
+  appointmentId        String?
+  queueEntryId         String?
+  clientSubscriptionId String?
+  amountCents          Int
+  method               PaymentMethod
+  status               PaymentStatus @default(PENDING)
+  provider             String        @default("MANUAL")
+  externalId           String?
+  pixCopyPaste         String?
+  paidAt               DateTime?
+  createdAt            DateTime      @default(now())
+
+  client             User                @relation(fields: [clientId], references: [id])
+  appointment        Appointment?        @relation(fields: [appointmentId], references: [id])
+  queueEntry         QueueEntry?         @relation(fields: [queueEntryId], references: [id])
+  clientSubscription ClientSubscription? @relation(fields: [clientSubscriptionId], references: [id])
+
+  @@index([status, paidAt])
+}
+
+model Expense {
+  id          String   @id @default(cuid())
+  title       String
+  category    String   @default("OPERACIONAL")
+  amountCents Int
+  date        DateTime @default(now())
+  notes       String?
+  createdAt   DateTime @default(now())
+}
+
+model OtpCode {
+  id        String    @id @default(cuid())
+  phone     String
+  code      String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([phone, code])
+}
+
+model WhatsAppSession {
+  id          String    @id @default(cuid())
+  phone       String    @unique
+  step        String    @default("MENU")
+  contextJson String    @default("{}")
+  pausedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+}
